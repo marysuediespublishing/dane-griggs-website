@@ -1,5 +1,5 @@
 // The Bride Program box-set landing page, as built (dist/), in a browser.
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { BOX_SET_PATH, CTR_ENDPOINT, ORIGIN, pixelCalls, serveDist, type ConfigEdit } from './harness';
 
 const URL_ = `${ORIGIN}${BOX_SET_PATH}`;
@@ -11,6 +11,20 @@ const KINDLE_TAG = 'https://www.amazon.com/dp/B0B2M4RGCS?maas=maas_adg_EE79A1F0E
 const HREF = { ku: KU_TAG, buy: KINDLE_TAG, paperback: PRINT } as const;
 // The Press endpoint on.
 const withEndpoint: ConfigEdit = (config) => ({ ...config, ctrEndpoint: CTR_ENDPOINT });
+
+// Every fetch() the page makes, recorded as it is called (so "none" needs no waiting on the network).
+async function recordFetches(context: BrowserContext) {
+  await context.addInitScript(() => {
+    const w = window as unknown as { __fetches: string[] };
+    w.__fetches = [];
+    const original = window.fetch.bind(window);
+    window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+      w.__fetches.push(String(input instanceof Request ? input.url : input));
+      return original(input, init);
+    };
+  });
+}
+const fetches = (page: Page) => page.evaluate(() => (window as unknown as { __fetches: string[] }).__fetches);
 
 // The phone layout shows the closing set; desktop the sidebar.
 const where = (page: Page) => ((page.viewportSize()?.width ?? 1280) >= 1024 ? 'side' : 'closing');
@@ -122,29 +136,61 @@ test.describe('tags per product and door, not per ad', () => {
 test.describe('visitor outside the US', () => {
   test.use({ timezoneId: 'Europe/London' });
 
-  test('no pixel until Allow; the buttons work either way', async ({ page, context }) => {
-    const served = await serveDist(context);
+  test('no pixel until Allow; the buttons work either way; no press count before or after Allow', async ({ page, context }) => {
+    await recordFetches(context);
+    const served = await serveDist(context, withEndpoint);
     await page.goto(URL_);
     await expect(page.getByTestId('landing-consent')).toBeVisible();
     expect(served.pixelRequested()).toBe(false);
     await page.getByTestId(`landing-cta-ku-${where(page)}`).click();
     expect(await pixelCalls(page)).toEqual([]);
+    expect(await fetches(page)).toEqual([]);
 
     await page.getByTestId('landing-consent-allow').click();
     await expect(page.getByTestId('landing-consent')).toBeHidden();
     await expect.poll(() => pixelCalls(page)).toContainEqual(['init', '2527209327539510']);
+    // Allow is for the pixel only: the press fires its event and posts nothing.
+    await page.getByTestId(`landing-cta-buy-${where(page)}`).click();
+    expect(await pixelCalls(page)).toContainEqual(['trackCustom', 'LandingClickBuy', expect.objectContaining({ cta: 'buy' })]);
+    expect(await fetches(page)).toEqual([]);
 
     await page.reload();
     await expect(page.getByTestId('landing-consent')).toBeHidden();
     await expect.poll(() => pixelCalls(page)).toContainEqual(['init', '2527209327539510']);
+    await page.getByTestId(`landing-cta-ku-${where(page)}`).click();
+    expect(await fetches(page)).toEqual([]);
+    expect(served.beacons).toEqual([]);
+    expect(page.url()).toBe(URL_); // nothing followed
   });
 
-  test('No thanks: no pixel, not asked again', async ({ page, context }) => {
-    const served = await serveDist(context);
+  test('No thanks: no pixel, not asked again, no press count', async ({ page, context }) => {
+    await recordFetches(context);
+    const served = await serveDist(context, withEndpoint);
     await page.goto(URL_);
     await page.getByTestId('landing-consent-deny').click();
+    await page.getByTestId(`landing-cta-ku-${where(page)}`).click();
+    expect(await fetches(page)).toEqual([]);
     await page.reload();
     await expect(page.getByTestId('landing-consent')).toBeHidden();
+    await page.getByTestId(`landing-cta-buy-${where(page)}`).click();
+    expect(await fetches(page)).toEqual([]);
     expect(served.pixelRequested()).toBe(false);
+    expect(served.beacons).toEqual([]);
+  });
+});
+
+test.describe('visitor in a US time zone', () => {
+  test.use({ timezoneId: 'America/Chicago' });
+
+  test('a press posts the press count, unasked', async ({ page, context }) => {
+    await recordFetches(context);
+    const served = await serveDist(context, withEndpoint);
+    await page.goto(URL_);
+    await expect(page.getByTestId('landing-consent')).toBeHidden();
+    await page.getByTestId(`landing-cta-ku-${where(page)}`).click();
+    expect(await fetches(page)).toEqual([CTR_ENDPOINT]);
+    await expect
+      .poll(() => served.beacons)
+      .toEqual([{ metric: 'press.landing.ctr', page: 'bride-program-box-set', market: 'US', cta: 'ku', source: 'organic', campaign: '' }]);
   });
 });

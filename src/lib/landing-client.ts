@@ -10,6 +10,9 @@
  * - Each button fires its custom pixel event (LandingClickKU / Buy / Paperback)
  *   and, once Press has an endpoint, a keepalive `press.landing.ctr` beacon. Both
  *   carry `market`, the storefront the page's buttons go to (US, DE, FR).
+ * - The beacon (Ad Desk's press count) is for a visitor in a US time zone only:
+ *   anywhere else nothing is posted, whatever they answer on the consent bar (no
+ *   first-party click counting in Europe). The press goes on to Amazon regardless.
  * - Both send only on the production hosts (config.pixelHosts). Anywhere else the
  *   same calls are `[pixel] …` console lines: nothing loads from Meta, nothing posts.
  */
@@ -175,6 +178,9 @@ export function startLanding(config: LandingConfig, w: PixelWindow = window): vo
     siteMarketing: siteMarketingConsent(stored(local, SITE_CONSENT_KEY)),
     zone,
   });
+  // Ad Desk's press count: a US time zone only, the zone that loads the pixel unasked.
+  // Not consent: an Allow elsewhere is for the pixel, never for this.
+  const countsPress = isUsZone(zone);
   if (consent === 'granted') loadPixel();
   else if (consent === 'ask') {
     const bar = doc.getElementById('landing-consent');
@@ -197,9 +203,10 @@ export function startLanding(config: LandingConfig, w: PixelWindow = window): vo
       const target = a.dataset.landingTarget;
       const detail = { page: config.page, market: config.market, cta, ...(target ? { target } : {}), source: fromAd ? 'ad' : 'organic', campaign, ...utm };
       if (pixel) pixel('trackCustom', LANDING_EVENTS[cta], detail);
-      if (config.ctrEndpoint && !live) {
+      if (!config.ctrEndpoint || !countsPress) return;
+      if (!live) {
         console.log(beaconLine({ metric: 'press.landing.ctr', ...detail }));
-      } else if (config.ctrEndpoint) {
+      } else {
         try {
           w.fetch(config.ctrEndpoint, {
             method: 'POST',

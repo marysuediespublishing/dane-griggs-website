@@ -93,7 +93,7 @@ test.describe('DE: amazon.de, the DE tags, German words', () => {
     expect(consent).toContain(de.consent.text);
   });
 
-  test('a visitor in Germany is asked first; events and the beacon carry market DE', async ({ page, context }) => {
+  test('a visitor in Germany is asked first; events carry market DE; no press count, Allow or not', async ({ page, context }) => {
     const served = await serveDist(context, withEndpoint);
     await page.goto(`${url('de')}?utm_source=meta&utm_campaign=bride-program-box-set-de-landing`);
     await expect(page.getByTestId('landing-consent')).toBeVisible();
@@ -112,8 +112,9 @@ test.describe('DE: amazon.de, the DE tags, German words', () => {
         utm_campaign: 'bride-program-box-set-de-landing',
       };
       await expect.poll(() => pixelCalls(page)).toContainEqual(['trackCustom', event, detail]);
-      await expect.poll(() => served.beacons).toContainEqual({ metric: 'press.landing.ctr', ...detail });
     }
+    expect(served.sent.filter((u) => u.startsWith(CTR_ENDPOINT))).toEqual([]);
+    expect(served.beacons).toEqual([]);
   });
 
   test('the box-set image and share image load', async ({ page, context }) => {
@@ -161,7 +162,7 @@ test.describe('FR: amazon.fr, not in KU, no paperback', () => {
     for (const line of ENGLISH) expect(text, line).not.toContain(line);
   });
 
-  test('the click event carries market FR', async ({ page, context }) => {
+  test('the click event carries market FR; no press count', async ({ page, context }) => {
     const served = await serveDist(context, withEndpoint);
     await page.goto(url('fr'));
     await page.getByTestId('landing-consent-allow').click();
@@ -169,7 +170,7 @@ test.describe('FR: amazon.fr, not in KU, no paperback', () => {
     await page.getByTestId(`landing-cta-buy-${where(page)}`).click();
     const detail = { page: 'bride-program-box-set', market: 'FR', cta: 'buy', source: 'organic', campaign: '' };
     await expect.poll(() => pixelCalls(page)).toContainEqual(['trackCustom', 'LandingClickBuy', detail]);
-    await expect.poll(() => served.beacons).toContainEqual({ metric: 'press.landing.ctr', ...detail });
+    expect(served.beacons).toEqual([]);
   });
 });
 

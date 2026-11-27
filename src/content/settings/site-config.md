@@ -39,7 +39,7 @@ metaPixelId: "2527209327539510"
 pixelHosts:
   - danegriggs.com
   - www.danegriggs.com
-pressCtrEndpoint: ""
+pressCtrEndpoint: "https://ad-desk.oftomorrow.press/api/beacon/landing"
 amazonBadge: ""
 kindlePlusFormerlyUntil: "2027-01-20"
 attributionTags:
