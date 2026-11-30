@@ -197,6 +197,7 @@ const genreNames = book.data.genres
                       class="btn btn-primary btn-lg w-full"
                       target="_blank"
                       rel="noopener noreferrer"
+                      data-signals-pixel={book.data.amazonUrl ? 'dane.book.amazon' : undefined}
                     >
                       📖 Read FREE on Kindle Unlimited
                     </a>
@@ -208,6 +209,7 @@ const genreNames = book.data.genres
                       class="btn btn-secondary btn-lg w-full"
                       target="_blank"
                       rel="noopener noreferrer"
+                      data-signals-pixel="dane.book.amazon"
                     >
                       🛒 Buy on Amazon {book.data.price && `(${book.data.price})`}
                     </a>

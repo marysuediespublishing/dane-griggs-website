@@ -240,6 +240,7 @@ export default function BookCard({
                   className="btn btn-outline text-sm px-4 py-2"
                   onClick={(e) => handlePurchaseClick(e, book.data.amazonUrl!)}
                   data-testid={`purchase-book-${book.slug}`}
+                  data-signals-pixel="dane.book.amazon"
                 >
                   {book.data.isKU ? 'Read Free on KU' : `Buy ${book.data.price || '$4.99'}`}
                 </button>
@@ -349,6 +350,7 @@ export default function BookCard({
                 className="btn btn-primary flex-1"
                 onClick={(e) => handlePurchaseClick(e, book.data.amazonUrl!)}
                 data-testid={`featured-purchase-${book.slug}`}
+                data-signals-pixel="dane.book.amazon"
               >
                 {book.data.isKU ? 'Read Free on KU' : `Buy ${book.data.price || '$4.99'}`}
               </button>

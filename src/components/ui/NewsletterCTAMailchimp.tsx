@@ -210,6 +210,7 @@ export default function NewsletterCTAMailchimp({
                           id="mc-embedded-subscribe" 
                           className="btn btn-secondary w-full py-3 text-base font-semibold mt-4"
                           value="Get Your Free Book Now"
+                          data-signals-pixel="dane.newsletter.signup"
                           whileHover={{ scale: 1.02 }}
                           whileTap={{ scale: 0.98 }}
                         />
