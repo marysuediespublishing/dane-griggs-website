@@ -152,7 +152,14 @@ class Analytics {
    * Updates both GA4 and Meta Pixel consent
    */
   public updateConsent(granted: boolean): void {
-    if (typeof window === 'undefined' || !this.isInitialized) return;
+    if (typeof window === 'undefined') return;
+
+    // Meta's consent doesn't wait on GA: outside a US zone the answer is what
+    // loads Meta's script (MetaPixel.astro), with or without a GA tag.
+    if (!this.isInitialized) {
+      updateMetaConsent(granted);
+      return;
+    }
 
     // Check if consent state actually changed
     const previousConsent = this.consentGranted;

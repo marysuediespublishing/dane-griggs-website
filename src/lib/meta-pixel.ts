@@ -13,6 +13,7 @@
 
 import type { BookInteractionEvent, NewsletterEvent } from './analytics';
 import { DEFAULT_PIXEL_HOSTS, isPixelHost } from './pixel-hosts';
+import { browserZone, isUsZone } from './us-zone';
 
 // Declare fbq function for TypeScript with proper properties
 declare global {
@@ -120,6 +121,14 @@ class MetaPixel {
     // already put a console-logging fbq there when the site has a pixel id).
     if (!isPixelHost(window.location.hostname, DEFAULT_PIXEL_HOSTS)) {
       this.log('Not a production host - Meta Pixel not loaded');
+      return;
+    }
+
+    // Outside a US time zone, nothing loads from Meta before marketing consent
+    // (ruling #12109, rule 3; MetaPixel.astro holds the same line).
+    const consent = (window as any).__gdprConsent;
+    if (!isUsZone(browserZone()) && !(consent && consent.marketing)) {
+      this.log('Outside a US time zone with no marketing consent - Meta Pixel not loaded');
       return;
     }
 

@@ -5,31 +5,48 @@
 // `[pixel] …` console line and nothing is sent. The landing pages run their own
 // pixel (src/lib/landing-client.ts) and don't use this.
 //
+// Outside a US time zone (src/lib/us-zone.ts) Meta's script loads only once the
+// visitor has allowed marketing cookies (stored, or pressed on the banner): until
+// then fbq() calls wait in the stub's queue and nothing reaches Facebook (ruling
+// #12109, rule 3). In a US zone it loads at once, as before; consent is still
+// granted or revoked through fbq('consent', …).
+//
 // No <noscript> image: it can't check the host (or consent), so it would send a
 // PageView from every local build viewed without script.
 import { getEntry } from 'astro:content';
 import { pixelHosts } from '../lib/pixel-hosts';
+import { US_ZONE } from '../lib/us-zone';
 
 const siteConfig = await getEntry('settings', 'site-config');
 const pixelId = siteConfig?.data.metaPixelId?.trim() || '';
 const hosts = pixelHosts(siteConfig?.data.pixelHosts);
+const usZone = US_ZONE.source;
 ---
 
 {pixelId && (
-<script is:inline define:vars={{ pixelId, hosts }}>
+<script is:inline define:vars={{ pixelId, hosts, usZone }}>
 (function () {
   var host = location.hostname.toLowerCase().replace(/\.$/, '');
   var live = hosts.indexOf(host) !== -1;
+  var zone = '';
+  try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}
+  var us = new RegExp(usZone).test(zone);
+  var loadScript = function () {};
 
   if (live) {
+    // Meta's stub, with the script tag split off so it can wait for Allow.
     !function(f,b,e,v,n,t,s)
     {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
     n.callMethod.apply(n,arguments):n.queue.push(arguments)};
     if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
-    n.queue=[];t=b.createElement(e);t.async=!0;
+    n.queue=[];
+    var inserted=false;
+    loadScript=function(){if(inserted)return;inserted=true;
+    t=b.createElement(e);t.async=!0;
     t.src=v;s=b.getElementsByTagName(e)[0];
-    s.parentNode.insertBefore(t,s)}(window,document,'script',
+    s.parentNode.insertBefore(t,s)}}(window,document,'script',
     'https://connect.facebook.net/en_US/fbevents.js');
+    if (us || (window.__gdprConsent && window.__gdprConsent.marketing)) loadScript();
   } else if (!window.fbq) {
     // Same lines as pixelLine() in src/lib/pixel-hosts.ts.
     var log = function () {
@@ -66,6 +83,7 @@ const hosts = pixelHosts(siteConfig?.data.pixelHosts);
   // Global function to update Meta Pixel consent
   window.updateMetaPixelConsent = function(granted) {
     if (granted) {
+      loadScript();
       fbq('consent', 'grant');
       // Only track PageView if not already tracked
       if (!window.__metaPixelPageViewTracked) {
