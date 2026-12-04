@@ -13,6 +13,13 @@ interface ConsentData {
   expiryDays: number;
   categories: {
     essential: boolean;
+    /**
+     * No longer a choice of its own (Google Analytics was removed, #12124): the
+     * banner writes it equal to `marketing`. An answer stored by the old banner
+     * may carry it false beside `marketing: true`; that answer still means what
+     * it meant (the pixel loads, the book events are not sent to Facebook) and is
+     * not asked again.
+     */
     analytics: boolean;
     marketing: boolean;
   };
@@ -139,12 +146,16 @@ export default function CookieConsentBanner({ className = '' }: CookieConsentBan
     setShowDetails(true);
   };
 
-  const handleSavePreferences = (categories: { analytics: boolean; marketing: boolean }) => {
+  const handleSavePreferences = ({ marketing }: { marketing: boolean }) => {
     saveConsent({
       consentType: 'custom',
+      // One switch, Facebook's pixel. `analytics` is still written, equal to it,
+      // so every reader of a stored answer (analytics.ts, BaseHead, Layout) reads
+      // a new answer and an old one the same way.
       categories: {
         essential: true,
-        ...categories
+        analytics: marketing,
+        marketing,
       }
     });
     setShowBanner(false);
@@ -241,16 +252,13 @@ export default function CookieConsentBanner({ className = '' }: CookieConsentBan
 };
 
 interface CookiePreferencesProps {
-  onSave: (categories: { analytics: boolean; marketing: boolean }) => void;
+  onSave: (choice: { marketing: boolean }) => void;
   onBack: () => void;
   currentConsent: ConsentData | null;
 }
 
 function CookiePreferences({ onSave, onBack, currentConsent }: CookiePreferencesProps) {
   // Initialize with current consent state if available, otherwise default to false
-  const [analyticsEnabled, setAnalyticsEnabled] = useState(
-    currentConsent?.categories?.analytics ?? false
-  );
   const [marketingEnabled, setMarketingEnabled] = useState(
     currentConsent?.categories?.marketing ?? false
   );
@@ -280,62 +288,25 @@ function CookiePreferences({ onSave, onBack, currentConsent }: CookiePreferences
       </div>
 
       <div className="space-y-4">
-        {/* Essential Cookies */}
-        <div className="border border-gray-200 dark:border-gray-700 rounded-lg p-4">
+        {/* Your own choices: the only storage the site keeps without Allow */}
+        <div className="border border-gray-200 dark:border-gray-700 rounded-lg p-4" data-testid="essential-section">
           <div className="flex items-center justify-between mb-2">
-            <h4 className="font-medium text-gray-900 dark:text-white">Essential Cookies</h4>
+            <h4 className="font-medium text-gray-900 dark:text-white">Your Own Choices</h4>
             <span className="text-sm text-green-600 dark:text-green-400 font-medium">Always Active</span>
           </div>
           <p className="text-sm text-gray-600 dark:text-gray-300">
-            These cookies are necessary for the website to function and cannot be switched off. 
-            They include session management, security features, basic functionality, and consent preferences.
+            Your answer to this question is kept in your browser so that we need not ask again, and your light or
+            dark setting is kept if you change it. They stay on your device and cannot be switched off.
           </p>
           <div className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-            <strong>Retention:</strong> Session cookies expire when you close your browser. 
-            Consent preferences are stored for {CONSENT_EXPIRY_DAYS} days.
+            <strong>Retention:</strong> Your answer is kept for {CONSENT_EXPIRY_DAYS} days.
           </div>
         </div>
 
-        {/* Analytics Cookies */}
-        <div className="border border-gray-200 dark:border-gray-700 rounded-lg p-4">
+        {/* Facebook's pixel: the one switch */}
+        <div className="border border-gray-200 dark:border-gray-700 rounded-lg p-4" data-testid="facebook-section">
           <div className="flex items-center justify-between mb-2">
-            <h4 className="font-medium text-gray-900 dark:text-white">Analytics Cookies</h4>
-            <label className="relative inline-flex items-center cursor-pointer">
-              <input
-                type="checkbox"
-                checked={analyticsEnabled}
-                onChange={(e) => setAnalyticsEnabled(e.target.checked)}
-                className="sr-only peer"
-                data-testid="analytics-toggle"
-              />
-              <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-cosmic-rose/20 dark:peer-focus:ring-cosmic-rose/30 rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-cosmic-rose"></div>
-            </label>
-          </div>
-          <p className="text-sm text-gray-600 dark:text-gray-300 mb-3">
-            These cookies help us understand how visitors interact with our website by collecting 
-            and reporting information anonymously. We use Google Analytics 4 with privacy-enhanced configuration.
-          </p>
-          
-          <div className="bg-blue-50 dark:bg-blue-900/20 rounded-md p-3">
-            <h5 className="text-sm font-medium text-blue-700 dark:text-blue-400 mb-2">
-              Google Analytics 4 Features
-            </h5>
-            <ul className="text-xs text-blue-600 dark:text-blue-300 space-y-1">
-              <li>• Privacy-compliant analytics with IP anonymization</li>
-              <li>• Book engagement and page interaction tracking</li>
-              <li>• Anonymous behavior analysis for content optimization</li>
-              <li>• GDPR Consent Mode v2 compliant</li>
-            </ul>
-            <div className="mt-2 text-xs text-blue-500 dark:text-blue-400">
-              <strong>Retention:</strong> 26 months (Google Analytics standard)
-            </div>
-          </div>
-        </div>
-
-        {/* Marketing Cookies */}
-        <div className="border border-gray-200 dark:border-gray-700 rounded-lg p-4">
-          <div className="flex items-center justify-between mb-2">
-            <h4 className="font-medium text-gray-900 dark:text-white">Marketing Cookies</h4>
+            <h4 className="font-medium text-gray-900 dark:text-white">Facebook (Marketing Cookies)</h4>
             <label className="relative inline-flex items-center cursor-pointer">
               <input
                 type="checkbox"
@@ -378,14 +349,14 @@ function CookiePreferences({ onSave, onBack, currentConsent }: CookiePreferences
 
       <div className="flex flex-col sm:flex-row gap-2 pt-4">
         <button
-          onClick={() => onSave({ analytics: false, marketing: false })}
+          onClick={() => onSave({ marketing: false })}
           className="px-4 py-2 text-sm font-medium text-white bg-gray-600 border border-gray-600 rounded-md hover:bg-gray-700 transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-gray-500 focus:ring-offset-2"
           data-testid="save-essential-only-btn"
         >
           Save Preferences (Essential Only)
         </button>
         <button
-          onClick={() => onSave({ analytics: analyticsEnabled, marketing: marketingEnabled })}
+          onClick={() => onSave({ marketing: marketingEnabled })}
           className="px-6 py-2 text-sm font-medium text-white bg-cosmic-rose border border-transparent rounded-md hover:bg-cosmic-rose/90 transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-cosmic-rose focus:ring-offset-2 sm:ml-auto"
           data-testid="save-preferences-btn"
         >
