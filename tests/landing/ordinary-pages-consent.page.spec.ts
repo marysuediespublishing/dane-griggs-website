@@ -1,18 +1,22 @@
 // Ordinary pages (Layout, BaseHead), not the landing pages: which hosts a visitor's
 // browser contacts, by time zone and consent answer (ruling #12109, rule 3).
 // Outside a US time zone nothing goes to Facebook before Allow; in a US zone the
-// pixel loads at once, as before. Every request off danegriggs.com is answered
+// pixel loads at once, as before. Nothing goes to Google in any zone or after any
+// answer: the fonts are served from danegriggs.com and Google Analytics was removed
+// (decision #12411). Every request off danegriggs.com is answered
 // here (an empty 200), so nothing leaves the machine; the hosts are recorded.
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { ORIGIN, serveDist } from './harness';
 
 const FACEBOOK = /(^|\.)(facebook\.(net|com)|fbcdn\.net)$/;
-const GOOGLE_FONTS = /^fonts\.(googleapis|gstatic)\.com$/;
+// Google Fonts, Google Analytics / Tag Manager, and any other Google host.
+const GOOGLE = /(^|\.)(google|googleapis|gstatic|googletagmanager|google-analytics|doubleclick)\.[a-z.]+$/;
 
-// The fonts are served from danegriggs.com: no zone or answer sends Google a font request.
+// No zone or answer sends Google anything, and the head hints no Google host.
 test.afterEach(async ({ page }) => {
   if (page.isClosed()) return;
-  expect((await hintedHosts(page)).filter((h) => GOOGLE_FONTS.test(h))).toEqual([]);
+  expect((await hintedHosts(page)).filter((h) => GOOGLE.test(h)), 'Google host hinted').toEqual([]);
+  expect(await page.evaluate(() => 'gtag' in window || 'dataLayer' in window), 'gtag on the page').toBe(false);
 });
 
 interface Recorded {
@@ -36,7 +40,7 @@ function listen(page: Page): Recorded {
   });
   return {
     hosts: () => {
-      expect(seen.filter((h) => GOOGLE_FONTS.test(h)), 'Google Fonts request').toEqual([]);
+      expect(seen.filter((h) => GOOGLE.test(h)), 'Google request').toEqual([]);
       return [...seen];
     },
   };
@@ -113,6 +117,21 @@ for (const path of ['/']) {
       expect(rec.hosts()).toContain('connect.facebook.net');
     });
 
+    test('Allow: Facebook hears the grant, with no Google tag to carry it', async ({ page, context }) => {
+      const rec = await record(context, page);
+      await page.goto(`${ORIGIN}${path}`);
+      await settle(page);
+      await page.getByTestId('accept-all-cookies-btn').click();
+      await page.waitForLoadState('networkidle');
+      console.log(`[hosts] ${path} America/Chicago, Allow: ${JSON.stringify(rec.hosts())}`);
+      expect(rec.hosts()).toContain('connect.facebook.net');
+      const queued = await page.evaluate(() =>
+        ((window as unknown as { fbq?: { queue?: ArrayLike<unknown>[] } }).fbq?.queue ?? []).map((a) => Array.from(a)),
+      );
+      expect(queued).toContainEqual(['consent', 'grant']);
+      expect(queued).toContainEqual(['track', 'PageView']);
+    });
+
     test('Decline: Facebook still loads, with consent revoked, as before', async ({ page, context }) => {
       const rec = await record(context, page);
       await page.goto(`${ORIGIN}${path}`);
@@ -183,3 +202,31 @@ test('/ loads its fonts from danegriggs.com', async ({ page, context }) => {
   for (const f of fonts) expect(f).toMatch(/^200 https:\/\/danegriggs\.com\/fonts\/[a-z-]+\.woff2$/);
   expect(await page.evaluate(() => document.fonts.check('16px Inter'))).toBe(true);
 });
+
+// With Google Analytics gone, a book press after Allow must still reach Facebook
+// (it used to go through GA's loaded tag: #12411, Owl's point 1).
+for (const zone of ['Europe/Berlin', 'America/Chicago']) {
+  test.describe(`/books/ in ${zone}`, () => {
+    test.use({ timezoneId: zone });
+
+    test('Allow, then a buy press: Facebook gets the book event, Google nothing', async ({ page, context }) => {
+      const rec = await record(context, page);
+      await page.goto(`${ORIGIN}/books/`);
+      await settle(page);
+      await page.getByTestId('accept-all-cookies-btn').click();
+      await expect.poll(() => rec.hosts()).toContain('connect.facebook.net');
+      const popup = context.waitForEvent('page');
+      await page.locator('[data-testid^="featured-purchase-"]').first().click();
+      await (await popup).close();
+      const queued = await page.evaluate(() =>
+        ((window as unknown as { fbq?: { queue?: ArrayLike<unknown>[] } }).fbq?.queue ?? []).map((a) => Array.from(a).slice(0, 2)),
+      );
+      expect(queued).toContainEqual(['consent', 'grant']);
+      expect(
+        queued.some(([m, e]) => (m === 'trackCustom' && e === 'KindleUnlimitedClick') || (m === 'track' && e === 'Purchase')),
+        JSON.stringify(queued),
+      ).toBe(true);
+      console.log(`[hosts] /books/ ${zone}, Allow + buy press: ${JSON.stringify(rec.hosts())}`);
+    });
+  });
+}

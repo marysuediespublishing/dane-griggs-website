@@ -20,7 +20,6 @@ const {
 
 const canonicalURL = new URL(Astro.url.pathname, Astro.site);
 const socialImageURL = new URL(image, Astro.url);
-const measurementId = import.meta.env.PUBLIC_GA_MEASUREMENT_ID;
 ---
 
 <!DOCTYPE html>
@@ -58,14 +57,6 @@ const measurementId = import.meta.env.PUBLIC_GA_MEASUREMENT_ID;
     <meta name="robots" content="index, follow" />
     <meta name="author" content="Dane Griggs" />
     <meta name="keywords" content="sci-fi romance, alien romance, space romance, fantasy romance, strong heroines, no mary sue, dane griggs" />
-    
-    <!-- Google Analytics 4 Preconnect (for performance) -->
-    {measurementId && measurementId !== 'G-XXXXXXXXXX' && (
-      <>
-        <link rel="preconnect" href="https://www.googletagmanager.com" />
-        <link rel="preconnect" href="https://www.google-analytics.com" />
-      </>
-    )}
     
     <!-- GDPR Consent State Manager -->
     <script is:inline>
