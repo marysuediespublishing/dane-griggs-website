@@ -3,6 +3,8 @@ import Layout from '../layouts/Layout.astro';
 
 const title = "Privacy Policy - Dane Griggs";
 const description = "Privacy Policy for Dane Griggs author website. Learn how we collect, use, and protect your personal information in compliance with GDPR and other privacy regulations.";
+// A fixed date, changed when the words change (not the build date).
+const updated = 'December 4, 2026';
 ---
 
 <Layout title={title} description={description}>
@@ -12,8 +14,8 @@ const description = "Privacy Policy for Dane Griggs author website. Learn how we
         <div class="mb-8">
           <h1 class="text-4xl font-bold text-gray-900 dark:text-white mb-4">Privacy Policy</h1>
           <div class="text-sm text-gray-600 dark:text-gray-400 space-y-1">
-            <p><strong>Last updated:</strong> {new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}</p>
-            <p><strong>Effective date:</strong> {new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}</p>
+            <p data-testid="privacy-updated"><strong>Last updated:</strong> {updated}</p>
+            <p><strong>Effective date:</strong> {updated}</p>
           </div>
         </div>
 
@@ -43,6 +45,18 @@ const description = "Privacy Policy for Dane Griggs author website. Learn how we
             </div>
           </section>
 
+          <!-- How we count visits: the words approved on decision #12505 (DANEGRIGGS.COM), exactly as written.
+               Change them only with a new ruling. tests/landing/privacy-words.page.spec.ts holds each sentence to the code. -->
+          <section class="mb-8" id="how-we-count-visits" data-testid="how-we-count-visits">
+            <h2 class="text-2xl font-semibold text-gray-900 dark:text-white mb-4">How we count visits</h2>
+            <ol class="list-decimal list-outside pl-6 text-gray-700 dark:text-gray-300 space-y-4 leading-relaxed">
+              <li data-testid="privacy-words-1">We count how many times each page is opened and how many times each button is pressed. These are totals for the day. A count carries no cookie and no identifier, nothing is stored in your browser to make it, and we do not keep your IP address or any detail of your browser with it. We cannot tell one visitor from another, and we cannot see who buys a book.</li>
+              <li data-testid="privacy-words-2">Facebook. We advertise on Facebook. If your browser's clock is set to a United States time zone, Facebook's advertising pixel loads when you open any page of this site. Everywhere else, it loads only if you press Allow. Until you do, this site sends nothing to Facebook.</li>
+              <li data-testid="privacy-words-3">What is stored in your browser. Your own choices, wherever you are: your answer to the cookie question may be kept so that we need not ask again, and your light or dark setting is kept if you change it. Beyond those, outside a United States time zone nothing is stored unless you press Allow. In a United States time zone, or after Allow, Facebook's pixel sets its own cookies, and a page you reached from one of our ads keeps the campaign details from the ad's link until you close the tab.</li>
+              <li data-testid="privacy-words-4">Who receives your IP address. This site's pages are served by GitHub. Our counts are received by our own services, which run on Cloudflare and Vercel. Like every web host, each of them receives your IP address in order to answer your browser, and keeps its own request logs under its own privacy terms. We do not copy addresses out of those logs or join them to anything. This site loads nothing from Google.</li>
+            </ol>
+          </section>
+
           <!-- Information We Collect -->
           <section class="mb-8">
             <h2 class="text-2xl font-semibold text-gray-900 dark:text-white mb-4">Information We Collect</h2>
@@ -51,23 +65,20 @@ const description = "Privacy Policy for Dane Griggs author website. Learn how we
             <ul class="list-disc list-inside text-gray-700 dark:text-gray-300 space-y-2 mb-6">
               <li><strong>Newsletter Subscriptions:</strong> Email address, name (optional), reading preferences</li>
               <li><strong>Contact Forms:</strong> Name, email address, message content</li>
-              <li><strong>Account Information:</strong> If you create an account, we collect username, email, and password</li>
               <li><strong>Communications:</strong> When you contact us directly, we collect the information you provide</li>
             </ul>
 
             <h3 class="text-xl font-medium text-gray-900 dark:text-white mb-3">Information Collected Automatically</h3>
             <ul class="list-disc list-inside text-gray-700 dark:text-gray-300 space-y-2 mb-6">
-              <li><strong>Website Usage Data:</strong> Pages visited, time spent, click patterns, referral sources</li>
-              <li><strong>Device Information:</strong> Browser type, operating system, screen resolution, device type</li>
-              <li><strong>Location Data:</strong> Approximate location based on IP address (country/region level)</li>
+              <li><strong>Counts and Facebook:</strong> See <a href="#how-we-count-visits" class="text-cosmic-rose hover:underline">How we count visits</a> above</li>
               <li><strong>Cookies and Tracking:</strong> See our <a href="/cookie-policy" class="text-cosmic-rose hover:underline">Cookie Policy</a> for detailed information</li>
             </ul>
 
             <h3 class="text-xl font-medium text-gray-900 dark:text-white mb-3">Third-Party Information</h3>
             <ul class="list-disc list-inside text-gray-700 dark:text-gray-300 space-y-2">
               <li><strong>Social Media:</strong> If you interact with our social media content, we may receive information from those platforms</li>
-              <li><strong>Analytics Partners:</strong> Aggregated and anonymized data from Google Analytics and Meta Pixel</li>
-              <li><strong>Book Retailers:</strong> Purchase conversion data (anonymized) when you buy books through our affiliate links</li>
+              <li><strong>Analytics Partners:</strong> Aggregated and anonymized data from Facebook's pixel</li>
+              <li><strong>Book Retailers:</strong> We cannot see who buys a book</li>
             </ul>
           </section>
 
@@ -107,11 +118,9 @@ const description = "Privacy Policy for Dane Griggs author website. Learn how we
 
             <h3 class="text-xl font-medium text-gray-900 dark:text-white mb-3">Service Providers</h3>
             <ul class="list-disc list-inside text-gray-700 dark:text-gray-300 space-y-2 mb-6">
-              <li><strong>Email Marketing:</strong> Services like Mailchimp or ConvertKit for newsletter delivery</li>
-              <li><strong>Analytics:</strong> Google Analytics for website performance analysis</li>
+              <li><strong>Email Marketing:</strong> Mailchimp for newsletter delivery</li>
               <li><strong>Advertising:</strong> Meta (Facebook) for targeted book marketing campaigns</li>
               <li><strong>Hosting:</strong> Web hosting and content delivery network providers</li>
-              <li><strong>Payment Processing:</strong> For any paid services or products</li>
             </ul>
 
             <h3 class="text-xl font-medium text-gray-900 dark:text-white mb-3">Legal Requirements</h3>
@@ -148,7 +157,6 @@ const description = "Privacy Policy for Dane Griggs author website. Learn how we
             <div class="bg-gray-50 dark:bg-gray-700 rounded-lg p-4">
               <ul class="list-disc list-inside text-gray-700 dark:text-gray-300 space-y-2">
                 <li><strong>Newsletter Subscriptions:</strong> Until you unsubscribe or as required by law</li>
-                <li><strong>Website Analytics:</strong> 26 months (Google Analytics standard)</li>
                 <li><strong>Marketing Data:</strong> 180 days (Meta Pixel standard)</li>
                 <li><strong>Contact Communications:</strong> 365 days or until resolution</li>
                 <li><strong>Legal Requirements:</strong> As required by applicable law</li>
