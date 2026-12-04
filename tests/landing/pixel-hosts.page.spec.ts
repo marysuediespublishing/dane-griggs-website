@@ -44,9 +44,10 @@ for (const origin of [LOCAL_ORIGIN, 'http://127.0.0.1:4321', 'https://danegriggs
       await page.getByTestId(`landing-cta-ku-${where(page)}`).click();
       const detail = JSON.stringify({ page: 'bride-program-box-set', market: 'US', cta: 'ku', source: 'ad', campaign: 'x', utm_source: 'meta', utm_campaign: 'x' });
       await expect.poll(() => lines).toContain(`[pixel] LandingClickKU ${detail}`);
+      expect(lines).toContain(`[pixel] beacon ${JSON.stringify({ metric: 'press.landing.view', page: 'bride-program-box-set', utm_campaign: 'x' })}`);
       await expect
         .poll(() => lines)
-        .toContain(`[pixel] beacon ${JSON.stringify({ metric: 'press.landing.ctr', ...JSON.parse(detail) })}`);
+        .toContain(`[pixel] beacon ${JSON.stringify({ metric: 'press.landing.ctr', page: 'bride-program-box-set', cta: 'ku', utm_campaign: 'x' })}`);
 
       expect(served.pixelRequested()).toBe(false);
       expect(served.beacons).toEqual([]);
@@ -62,7 +63,7 @@ test('landing page on danegriggs.com sends, with no [pixel] lines', async ({ pag
   await page.goto(`${ORIGIN}${BOX_SET_PATH}`);
   await expect.poll(() => pixelCalls(page)).toContainEqual(['init', '2527209327539510']);
   await page.getByTestId(`landing-cta-ku-${where(page)}`).click();
-  await expect.poll(() => served.beacons.length).toBe(1);
+  await expect.poll(() => served.beacons.length).toBe(2); // the view and the press
   expect(served.pixelRequested()).toBe(true);
   expect(lines).toEqual([]);
 });

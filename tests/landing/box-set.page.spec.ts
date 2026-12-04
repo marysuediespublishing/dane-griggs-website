@@ -1,6 +1,6 @@
 // The Bride Program box-set landing page, as built (dist/), in a browser.
-import { test, expect, type BrowserContext, type Page } from '@playwright/test';
-import { BOX_SET_PATH, CTR_ENDPOINT, ORIGIN, pixelCalls, serveDist, type ConfigEdit } from './harness';
+import { test, expect, type Page } from '@playwright/test';
+import { BOX_SET_PATH, CTR_ENDPOINT, ORIGIN, browserStore, pixelCalls, serveDist, type ConfigEdit, type Served } from './harness';
 
 const URL_ = `${ORIGIN}${BOX_SET_PATH}`;
 // Book 1's paperback, ISBN-10 1090344376 (ISBN 9781090344373), from Book 1's paperbackAsin.
@@ -11,20 +11,6 @@ const KINDLE_TAG = 'https://www.amazon.com/dp/B0B2M4RGCS?maas=maas_adg_EE79A1F0E
 const HREF = { ku: KU_TAG, buy: KINDLE_TAG, paperback: PRINT } as const;
 // The Press endpoint on.
 const withEndpoint: ConfigEdit = (config) => ({ ...config, ctrEndpoint: CTR_ENDPOINT });
-
-// Every fetch() the page makes, recorded as it is called (so "none" needs no waiting on the network).
-async function recordFetches(context: BrowserContext) {
-  await context.addInitScript(() => {
-    const w = window as unknown as { __fetches: string[] };
-    w.__fetches = [];
-    const original = window.fetch.bind(window);
-    window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
-      w.__fetches.push(String(input instanceof Request ? input.url : input));
-      return original(input, init);
-    };
-  });
-}
-const fetches = (page: Page) => page.evaluate(() => (window as unknown as { __fetches: string[] }).__fetches);
 
 // The phone layout shows the closing set; desktop the sidebar.
 const where = (page: Page) => ((page.viewportSize()?.width ?? 1280) >= 1024 ? 'side' : 'closing');
@@ -83,7 +69,8 @@ test.describe('US visitor', () => {
       await page.getByTestId(`landing-cta-${cta}-${where(page)}`).click();
       const detail = { page: 'bride-program-box-set', market: 'US', cta, source: 'ad', campaign: 'x', utm_source: 'meta', utm_campaign: 'x' };
       expect(await pixelCalls(page)).toContainEqual(['trackCustom', event, detail]);
-      await expect.poll(() => served.beacons).toContainEqual({ metric: 'press.landing.ctr', ...detail });
+      // The count: the page, the button, the page's campaign. Nothing else.
+      await expect.poll(() => served.beacons).toContainEqual({ metric: 'press.landing.ctr', page: 'bride-program-box-set', cta, utm_campaign: 'x' });
     }
     expect(page.url()).toContain(BOX_SET_PATH); // nothing followed
   });
@@ -133,64 +120,114 @@ test.describe('tags per product and door, not per ad', () => {
   });
 });
 
-test.describe('visitor outside the US', () => {
+// Ruling #12109: views and presses are counted for every visitor, as totals, from the page's
+// own address alone; outside a US time zone nothing is stored and nothing goes to Facebook
+// before Allow. Each test says what is counted, what is stored and what goes to Facebook.
+const VIEW = { metric: 'press.landing.view', page: 'bride-program-box-set', utm_campaign: 'x' };
+const press = (cta: string) => ({ metric: 'press.landing.ctr', page: 'bride-program-box-set', cta, utm_campaign: 'x' });
+const toFacebook = (served: Served) => served.sent.filter((u) => !u.startsWith(CTR_ENDPOINT));
+const NOTHING_STORED = { cookies: [], session: {}, local: {} };
+
+test.describe('visitor outside a US time zone', () => {
   test.use({ timezoneId: 'Europe/London' });
 
-  test('no pixel until Allow; the buttons work either way; no press count before or after Allow', async ({ page, context }) => {
-    await recordFetches(context);
+  test('no answer: the view and each press are counted; nothing stored; nothing to Facebook', async ({ page, context }) => {
     const served = await serveDist(context, withEndpoint);
-    await page.goto(URL_);
+    await page.goto(`${URL_}?utm_source=meta&utm_campaign=x&utm_content=ad-b`);
     await expect(page.getByTestId('landing-consent')).toBeVisible();
-    expect(served.pixelRequested()).toBe(false);
+    await expect.poll(() => served.beacons).toEqual([VIEW]);
+    expect(await browserStore(page)).toEqual(NOTHING_STORED);
+
     await page.getByTestId(`landing-cta-ku-${where(page)}`).click();
+    await page.getByTestId(`landing-cta-buy-${where(page)}`).click();
+    await expect.poll(() => served.beacons).toEqual([VIEW, press('ku'), press('buy')]);
+    expect(await browserStore(page)).toEqual(NOTHING_STORED);
     expect(await pixelCalls(page)).toEqual([]);
-    expect(await fetches(page)).toEqual([]);
+    expect(served.pixelRequested()).toBe(false);
+    expect(toFacebook(served)).toEqual([]);
+    expect(page.url()).toContain(BOX_SET_PATH); // nothing followed
+  });
+
+  test('No thanks: still counted; nothing stored, not even the answer; nothing to Facebook', async ({ page, context }) => {
+    const served = await serveDist(context, withEndpoint);
+    await page.goto(`${URL_}?utm_source=meta&utm_campaign=x`);
+    await page.getByTestId('landing-consent-deny').click();
+    await expect(page.getByTestId('landing-consent')).toBeHidden();
+    await page.getByTestId(`landing-cta-ku-${where(page)}`).click();
+    await expect.poll(() => served.beacons).toEqual([VIEW, press('ku')]);
+    expect(await browserStore(page)).toEqual(NOTHING_STORED);
+
+    // The answer isn't kept, so the bar asks again; the next view is counted all the same.
+    await page.reload();
+    await expect(page.getByTestId('landing-consent')).toBeVisible();
+    await expect.poll(() => served.beacons).toEqual([VIEW, press('ku'), VIEW]);
+    expect(await browserStore(page)).toEqual(NOTHING_STORED);
+    expect(await pixelCalls(page)).toEqual([]);
+    expect(served.pixelRequested()).toBe(false);
+    expect(toFacebook(served)).toEqual([]);
+  });
+
+  test('Allow: counted as before; the press goes to Facebook; the page stores what it stores today', async ({ page, context }) => {
+    const served = await serveDist(context, withEndpoint);
+    await page.goto(`${URL_}?utm_source=meta&utm_campaign=x`);
+    await expect.poll(() => served.beacons).toEqual([VIEW]);
+    expect(await browserStore(page)).toEqual(NOTHING_STORED);
 
     await page.getByTestId('landing-consent-allow').click();
     await expect(page.getByTestId('landing-consent')).toBeHidden();
     await expect.poll(() => pixelCalls(page)).toContainEqual(['init', '2527209327539510']);
-    // Allow is for the pixel only: the press fires its event and posts nothing.
-    await page.getByTestId(`landing-cta-buy-${where(page)}`).click();
-    expect(await pixelCalls(page)).toContainEqual(['trackCustom', 'LandingClickBuy', expect.objectContaining({ cta: 'buy' })]);
-    expect(await fetches(page)).toEqual([]);
+    expect(served.pixelRequested()).toBe(true);
+    expect(await browserStore(page)).toEqual({
+      cookies: [],
+      session: { dg_landing_from_ad: '1', dg_landing_utm: JSON.stringify({ utm_source: 'meta', utm_campaign: 'x' }) },
+      local: { dg_marketing_consent: 'granted' },
+    });
 
+    await page.getByTestId(`landing-cta-buy-${where(page)}`).click();
+    expect(await pixelCalls(page)).toContainEqual([
+      'trackCustom',
+      'LandingClickBuy',
+      { page: 'bride-program-box-set', market: 'US', cta: 'buy', source: 'ad', campaign: 'x', utm_source: 'meta', utm_campaign: 'x' },
+    ]);
+    await expect.poll(() => served.beacons).toEqual([VIEW, press('buy')]);
+
+    // Allow is kept: the next load is not asked, and the pixel loads unasked.
     await page.reload();
     await expect(page.getByTestId('landing-consent')).toBeHidden();
     await expect.poll(() => pixelCalls(page)).toContainEqual(['init', '2527209327539510']);
-    await page.getByTestId(`landing-cta-ku-${where(page)}`).click();
-    expect(await fetches(page)).toEqual([]);
-    expect(served.beacons).toEqual([]);
-    expect(page.url()).toBe(URL_); // nothing followed
-  });
-
-  test('No thanks: no pixel, not asked again, no press count', async ({ page, context }) => {
-    await recordFetches(context);
-    const served = await serveDist(context, withEndpoint);
-    await page.goto(URL_);
-    await page.getByTestId('landing-consent-deny').click();
-    await page.getByTestId(`landing-cta-ku-${where(page)}`).click();
-    expect(await fetches(page)).toEqual([]);
-    await page.reload();
-    await expect(page.getByTestId('landing-consent')).toBeHidden();
-    await page.getByTestId(`landing-cta-buy-${where(page)}`).click();
-    expect(await fetches(page)).toEqual([]);
-    expect(served.pixelRequested()).toBe(false);
-    expect(served.beacons).toEqual([]);
+    await expect.poll(() => served.beacons).toEqual([VIEW, press('buy'), VIEW]);
   });
 });
 
 test.describe('visitor in a US time zone', () => {
   test.use({ timezoneId: 'America/Chicago' });
 
-  test('a press posts the press count, unasked', async ({ page, context }) => {
-    await recordFetches(context);
+  test('no change: the pixel unasked, the press to Facebook, the tab keeps the utm_* as before; view and press counted', async ({ page, context }) => {
     const served = await serveDist(context, withEndpoint);
-    await page.goto(URL_);
+    await page.goto(`${URL_}?utm_source=meta&utm_campaign=x`);
     await expect(page.getByTestId('landing-consent')).toBeHidden();
+    await expect.poll(() => pixelCalls(page)).toContainEqual(['init', '2527209327539510']);
+    expect(served.pixelRequested()).toBe(true);
+    expect(await browserStore(page)).toEqual({
+      cookies: [],
+      session: { dg_landing_from_ad: '1', dg_landing_utm: JSON.stringify({ utm_source: 'meta', utm_campaign: 'x' }) },
+      local: {},
+    });
     await page.getByTestId(`landing-cta-ku-${where(page)}`).click();
-    expect(await fetches(page)).toEqual([CTR_ENDPOINT]);
+    expect(await pixelCalls(page)).toContainEqual(['trackCustom', 'LandingClickKU', expect.objectContaining({ cta: 'ku', campaign: 'x' })]);
+    await expect.poll(() => served.beacons).toEqual([VIEW, press('ku')]);
+  });
+
+  test('the count takes its campaign from the page\'s own address, never from what the tab stored', async ({ page, context }) => {
+    const served = await serveDist(context, withEndpoint);
+    await page.goto(`${URL_}?utm_source=meta&utm_campaign=x`);
+    await page.goto(URL_);
+    await expect.poll(() => pixelCalls(page)).toContainEqual(['init', '2527209327539510']);
+    await page.getByTestId(`landing-cta-ku-${where(page)}`).click();
+    // The pixel event still carries the tab's remembered campaign, as before.
+    expect(await pixelCalls(page)).toContainEqual(['trackCustom', 'LandingClickKU', expect.objectContaining({ campaign: 'x', utm_campaign: 'x' })]);
     await expect
       .poll(() => served.beacons)
-      .toEqual([{ metric: 'press.landing.ctr', page: 'bride-program-box-set', market: 'US', cta: 'ku', source: 'organic', campaign: '' }]);
+      .toEqual([VIEW, { metric: 'press.landing.view', page: 'bride-program-box-set' }, { metric: 'press.landing.ctr', page: 'bride-program-box-set', cta: 'ku' }]);
   });
 });

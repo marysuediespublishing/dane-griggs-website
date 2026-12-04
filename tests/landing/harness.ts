@@ -106,3 +106,13 @@ export async function pixelCalls(page: Page): Promise<unknown[][]> {
     return (fbq?.queue ?? []).map((args) => Array.from(args));
   });
 }
+
+/** Everything the page has stored in the browser: cookies, sessionStorage and localStorage, by key. */
+export async function browserStore(page: Page): Promise<{ cookies: string[]; session: Record<string, string>; local: Record<string, string> }> {
+  const cookies = (await page.context().cookies()).map((c) => c.name);
+  const { session, local } = await page.evaluate(() => {
+    const all = (s: Storage) => Object.fromEntries(Array.from({ length: s.length }, (_, i) => s.key(i) as string).map((k) => [k, s.getItem(k) ?? '']));
+    return { session: all(sessionStorage), local: all(localStorage) };
+  });
+  return { cookies, session, local };
+}

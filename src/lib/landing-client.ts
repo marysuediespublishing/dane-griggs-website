@@ -1,18 +1,24 @@
 /**
  * Ad landing pages: the browser half (see landing.ts for the build-time half).
  *
- * - The page's utm_* (which ad sent the visitor), remembered for the tab session,
- *   ride unchanged on every click event; utm_campaign also as `campaign`. The
- *   links' Attribution tags are the build's, per (product, door): no ad changes them.
- * - The Meta pixel loads without a click in a US time zone, after "Allow"
- *   anywhere else, and not at all for a visitor who declined (here, or marketing
- *   cookies in the site's own banner).
- * - Each button fires its custom pixel event (LandingClickKU / Buy / Paperback)
- *   and, once Press has an endpoint, a keepalive `press.landing.ctr` beacon. Both
- *   carry `market`, the storefront the page's buttons go to (US, DE, FR).
- * - The beacon (Ad Desk's press count) is for a visitor in a US time zone only:
- *   anywhere else nothing is posted, whatever they answer on the consent bar (no
- *   first-party click counting in Europe). The press goes on to Amazon regardless.
+ * Ruling #12109: the page counts views and presses as totals for every visitor,
+ * with no cookie, no stored value and no identifier; Facebook's pixel, and
+ * anything the page stores, are for a visitor outside the US only after Allow.
+ *
+ * - Ad Desk's count: on load a `press.landing.view` and on each button a keepalive
+ *   `press.landing.ctr`, for every visitor in every time zone, whatever they
+ *   answered on the consent bar. The body is the page, the button (`cta`, and
+ *   `target` on a page of several doors) and the `utm_campaign` of this page's own
+ *   address (what places it on its ad run). Nothing else, and never a stored value.
+ * - Storage: in a US time zone, or after Allow (here, or marketing in the site's own
+ *   banner), the page's utm_* and ad flag are remembered for the tab session and the
+ *   Allow in localStorage. Otherwise the page stores nothing: no sessionStorage, no
+ *   localStorage, no cookie. "No thanks" is not remembered; the bar asks again.
+ * - The Meta pixel loads without a click in a US time zone, after "Allow" anywhere
+ *   else, and not at all for a visitor who declined (marketing cookies in the site's
+ *   own banner, or a "No thanks" stored before this change). Each button fires its
+ *   custom pixel event (LandingClickKU / Buy / Paperback) with `market`, `source`,
+ *   `campaign` and the utm_*, as before.
  * - Both send only on the production hosts (config.pixelHosts). Anywhere else the
  *   same calls are `[pixel] …` console lines: nothing loads from Meta, nothing posts.
  */
@@ -139,33 +145,6 @@ export function startLanding(config: LandingConfig, w: PixelWindow = window): vo
   const local = () => w.localStorage;
   const live = isPixelHost(w.location.hostname, config.pixelHosts ?? []);
 
-  // Ad visitor: ?from=ad or utm_source=meta. Only labels the click events' source;
-  // the Attribution tags are on every link.
-  let fromAd = params.get('from') === 'ad' || (params.get('utm_source') ?? '').toLowerCase() === 'meta';
-  if (fromAd) store(session, AD_KEY, '1');
-  else fromAd = stored(session, AD_KEY) === '1';
-
-  let utm = utmOf(params);
-  if (Object.keys(utm).length) store(session, UTM_KEY, JSON.stringify(utm));
-  else {
-    try {
-      utm = JSON.parse(stored(session, UTM_KEY) ?? '{}') ?? {};
-    } catch {
-      utm = {};
-    }
-  }
-  const campaign = utm.utm_campaign ?? '';
-
-  const ctas = doc.querySelectorAll<HTMLAnchorElement>('[data-landing-cta]');
-
-  let pixel: Fbq | undefined;
-  const loadPixel = () => {
-    if (pixel) return;
-    pixel = live ? loadFbq(w) : consoleFbq();
-    pixel('init', config.pixelId);
-    pixel('track', 'PageView', campaign ? { campaign } : {});
-  };
-
   let zone = '';
   try {
     zone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
@@ -178,9 +157,66 @@ export function startLanding(config: LandingConfig, w: PixelWindow = window): vo
     siteMarketing: siteMarketingConsent(stored(local, SITE_CONSENT_KEY)),
     zone,
   });
-  // Ad Desk's press count: a US time zone only, the zone that loads the pixel unasked.
-  // Not consent: an Allow elsewhere is for the pixel, never for this.
-  const countsPress = isUsZone(zone);
+  // Ruling #12109: outside a US time zone nothing is stored before Allow.
+  let mayStore = isUsZone(zone) || consent === 'granted';
+
+  // This page's own address: the count is made from it alone, never from storage.
+  const pageUtm = utmOf(params);
+  const pageFromAd = params.get('from') === 'ad' || (params.get('utm_source') ?? '').toLowerCase() === 'meta';
+
+  // For the pixel's events: the ad visitor flag and utm_*, remembered for the tab
+  // session where the page may store. Reading what an earlier page stored is fine;
+  // where nothing may be stored, nothing was.
+  const fromAd = pageFromAd || stored(session, AD_KEY) === '1';
+  let utm = pageUtm;
+  if (!Object.keys(utm).length) {
+    try {
+      utm = JSON.parse(stored(session, UTM_KEY) ?? '{}') ?? {};
+    } catch {
+      utm = {};
+    }
+  }
+  const remember = () => {
+    if (!mayStore) return;
+    if (pageFromAd) store(session, AD_KEY, '1');
+    if (Object.keys(pageUtm).length) store(session, UTM_KEY, JSON.stringify(pageUtm));
+  };
+  remember();
+  const campaign = utm.utm_campaign ?? '';
+
+  // Ad Desk's count: the page, the button, the page's own campaign. Nothing else.
+  const pageCampaign = pageUtm.utm_campaign ?? '';
+  const count = (metric: 'press.landing.view' | 'press.landing.ctr', button: Record<string, string> = {}) => {
+    if (!config.ctrEndpoint) return;
+    const body = { metric, page: config.page, ...button, ...(pageCampaign ? { utm_campaign: pageCampaign } : {}) };
+    if (!live) {
+      console.log(beaconLine(body));
+      return;
+    }
+    try {
+      w.fetch(config.ctrEndpoint, {
+        method: 'POST',
+        keepalive: true,
+        // text/plain keeps this a simple request (no CORS preflight).
+        headers: { 'Content-Type': 'text/plain' },
+        body: JSON.stringify(body),
+      }).catch(() => {});
+    } catch {
+      /* a count lost; the page and the press go on regardless */
+    }
+  };
+
+  const ctas = doc.querySelectorAll<HTMLAnchorElement>('[data-landing-cta]');
+
+  let pixel: Fbq | undefined;
+  const loadPixel = () => {
+    if (pixel) return;
+    pixel = live ? loadFbq(w) : consoleFbq();
+    pixel('init', config.pixelId);
+    pixel('track', 'PageView', campaign ? { campaign } : {});
+  };
+
+  count('press.landing.view');
   if (consent === 'granted') loadPixel();
   else if (consent === 'ask') {
     const bar = doc.getElementById('landing-consent');
@@ -189,9 +225,13 @@ export function startLanding(config: LandingConfig, w: PixelWindow = window): vo
       bar.addEventListener('click', (event) => {
         const choice = (event.target as Element).closest<HTMLElement>('[data-consent]')?.dataset.consent;
         if (!choice) return;
-        store(local, CONSENT_KEY, choice);
         bar.hidden = true;
-        if (choice === 'granted') loadPixel();
+        // "No thanks" stores nothing: storing it would be storing before Allow.
+        if (choice !== 'granted') return;
+        mayStore = true;
+        store(local, CONSENT_KEY, choice);
+        remember();
+        loadPixel();
       });
     }
   }
@@ -201,24 +241,12 @@ export function startLanding(config: LandingConfig, w: PixelWindow = window): vo
       const cta = a.dataset.landingCta as LandingCta;
       // A page of several doors names the door clicked (`target`, as Gwen's book pages do).
       const target = a.dataset.landingTarget;
-      const detail = { page: config.page, market: config.market, cta, ...(target ? { target } : {}), source: fromAd ? 'ad' : 'organic', campaign, ...utm };
-      if (pixel) pixel('trackCustom', LANDING_EVENTS[cta], detail);
-      if (!config.ctrEndpoint || !countsPress) return;
-      if (!live) {
-        console.log(beaconLine({ metric: 'press.landing.ctr', ...detail }));
-      } else {
-        try {
-          w.fetch(config.ctrEndpoint, {
-            method: 'POST',
-            keepalive: true,
-            // text/plain keeps this a simple request (no CORS preflight).
-            headers: { 'Content-Type': 'text/plain' },
-            body: JSON.stringify({ metric: 'press.landing.ctr', ...detail }),
-          }).catch(() => {});
-        } catch {
-          /* the click goes on to Amazon regardless */
-        }
+      if (pixel) {
+        const detail = { page: config.page, market: config.market, cta, ...(target ? { target } : {}), source: fromAd ? 'ad' : 'organic', campaign, ...utm };
+        pixel('trackCustom', LANDING_EVENTS[cta], detail);
       }
+      // Counted for every visitor; the click goes on to Amazon regardless.
+      count('press.landing.ctr', { cta, ...(target ? { target } : {}) });
     });
   });
 

@@ -154,7 +154,8 @@ test.describe('click events', () => {
         await page.getByTestId(`landing-cta-${cta}-${target}`).click();
         const detail = { page: 'rosie-christmas-book-landing', market: 'US', cta, target, source: 'ad', campaign: 'rosie-xmas', ...utm };
         expect(await pixelCalls(page)).toContainEqual(['trackCustom', event, detail]);
-        await expect.poll(() => served.beacons).toContainEqual({ metric: 'press.landing.ctr', ...detail });
+        // The count: the page, the button (and its door), the page's campaign. Nothing else.
+        await expect.poll(() => served.beacons).toContainEqual({ metric: 'press.landing.ctr', page: 'rosie-christmas-book-landing', cta, target, utm_campaign: 'rosie-xmas' });
       }
     }
     expect(page.url()).toContain(ROSIE_LANDING_PATH); // nothing followed

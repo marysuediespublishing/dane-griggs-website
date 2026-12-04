@@ -93,7 +93,7 @@ test.describe('DE: amazon.de, the DE tags, German words', () => {
     expect(consent).toContain(de.consent.text);
   });
 
-  test('a visitor in Germany is asked first; events carry market DE; no press count, Allow or not', async ({ page, context }) => {
+  test('a visitor in Germany is asked first; events carry market DE; the view and presses are counted, Allow or not', async ({ page, context }) => {
     const served = await serveDist(context, withEndpoint);
     await page.goto(`${url('de')}?utm_source=meta&utm_campaign=bride-program-box-set-de-landing`);
     await expect(page.getByTestId('landing-consent')).toBeVisible();
@@ -113,8 +113,13 @@ test.describe('DE: amazon.de, the DE tags, German words', () => {
       };
       await expect.poll(() => pixelCalls(page)).toContainEqual(['trackCustom', event, detail]);
     }
-    expect(served.sent.filter((u) => u.startsWith(CTR_ENDPOINT))).toEqual([]);
-    expect(served.beacons).toEqual([]);
+    // Ruling #12109: counted as totals for every visitor; the count carries the page, button and campaign only.
+    const campaign = { utm_campaign: 'bride-program-box-set-de-landing' };
+    await expect.poll(() => served.beacons).toEqual([
+      { metric: 'press.landing.view', page: 'bride-program-box-set', ...campaign },
+      { metric: 'press.landing.ctr', page: 'bride-program-box-set', cta: 'ku', ...campaign },
+      { metric: 'press.landing.ctr', page: 'bride-program-box-set', cta: 'buy', ...campaign },
+    ]);
   });
 
   test('the box-set image and share image load', async ({ page, context }) => {
@@ -162,7 +167,7 @@ test.describe('FR: amazon.fr, not in KU, no paperback', () => {
     for (const line of ENGLISH) expect(text, line).not.toContain(line);
   });
 
-  test('the click event carries market FR; no press count', async ({ page, context }) => {
+  test('the click event carries market FR; the view and press are counted', async ({ page, context }) => {
     const served = await serveDist(context, withEndpoint);
     await page.goto(url('fr'));
     await page.getByTestId('landing-consent-allow').click();
@@ -170,7 +175,10 @@ test.describe('FR: amazon.fr, not in KU, no paperback', () => {
     await page.getByTestId(`landing-cta-buy-${where(page)}`).click();
     const detail = { page: 'bride-program-box-set', market: 'FR', cta: 'buy', source: 'organic', campaign: '' };
     await expect.poll(() => pixelCalls(page)).toContainEqual(['trackCustom', 'LandingClickBuy', detail]);
-    expect(served.beacons).toEqual([]);
+    await expect.poll(() => served.beacons).toEqual([
+      { metric: 'press.landing.view', page: 'bride-program-box-set' },
+      { metric: 'press.landing.ctr', page: 'bride-program-box-set', cta: 'buy' },
+    ]);
   });
 });
 
